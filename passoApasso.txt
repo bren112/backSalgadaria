@@ -1,0 +1,11 @@
+1 - npm install express morgan nodemon body-parser
+express: p/cria api / facilita nas rotas get, post, / lida com requisicoes e respostas http
+morgan: log / mostra as requisições
+nodemon: p/ n ficar tendo q rodar td toda hora
+vody-parser: converter json
+
+2 - npm install @supabase/supabase-js
+
+3 - npm install dotenv
+
+4 - npm install cors

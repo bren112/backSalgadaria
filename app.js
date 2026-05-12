@@ -3,16 +3,20 @@ import { createClient } from '@supabase/supabase-js';
 import morgan from 'morgan';
 import bodyParser from 'body-parser';
 import 'dotenv/config';
-import nodemon from 'nodemon';
+// import nodemon from 'nodemon'; 
 import cors from 'cors'; 
 
 const app = express();
 
-// logs
 app.use(morgan('combined'));
 app.use(cors());
-app.use(bodyParser.urlencoded({extended: true})); //le os dados do form e converte em json
-app.use(bodyParser.json()); //permitir acessar dados enviados do json
+app.use(bodyParser.urlencoded({extended: true})); 
+app.use(bodyParser.json()); 
+
+// Rota inicial
+app.get('/', (req, res) => {
+  res.json({ status: "API Online", message: "Bem-vindo à Salgadaria!" });
+});
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -25,15 +29,14 @@ app.get('/salgados', async (req, res) => {
     .select('*');     
 
   if (error) {
-    return res.status(500).json(error);
+    return res.status(500).json({ error: error.message });
   }
 
   res.json(data);
 });
 
-// app.listen(process.env.PORT, () => {
-//   console.log('Servidor rodando na porta 8080');
-// });
-app.listen(process.env.PORT || 8080, '0.0.0.0', () => {
-  console.log(`Servidor rodando em http://172.23.21.224:8080`);
+const PORT = process.env.PORT || 8080;
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Servidor rodando na porta ${PORT}`);
 });

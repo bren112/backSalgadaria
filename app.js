@@ -3,7 +3,6 @@ import { createClient } from '@supabase/supabase-js';
 import morgan from 'morgan';
 import bodyParser from 'body-parser';
 import 'dotenv/config';
-// import nodemon from 'nodemon'; 
 import cors from 'cors'; 
 
 const app = express();
@@ -15,7 +14,7 @@ app.use(bodyParser.json());
 
 // Rota inicial
 app.get('/', (req, res) => {
-  res.json({ status: "API Online", message: "Bem-vindo à Salgadaria!" });
+  res.json({ status: "API Online", message: "Bem-vindo!" });
 });
 
 const supabase = createClient(
@@ -23,17 +22,86 @@ const supabase = createClient(
   process.env.SUPABASE_KEY 
 );
 
-app.get('/salgados', async (req, res) => {
+async function buscarCategorias() {
   const { data, error } = await supabase
-    .from('produtos') 
-    .select('*');     
+    .from('categoria')
+    .select('id, nome')
+    .order('id')
 
   if (error) {
-    return res.status(500).json({ error: error.message });
+    throw error
   }
 
-  res.json(data);
-});
+  return data
+}
+
+async function buscarProdutosComCategorias() {
+  const { data: produtos, error } = await supabase
+    .from('produtos')
+    .select('*')
+    .order('id')
+
+  if (error) {
+    throw error
+  }
+
+  const categorias = await buscarCategorias()
+  const categoriasPorId = new Map(
+    categorias.map((categoria) => [categoria.id, categoria])
+  )
+
+  return produtos.map((produto) => ({
+    ...produto,
+    categoria: categoriasPorId.get(produto.categoria_id) || null,
+  }))
+}
+
+app.get('/categorias', async (req, res) => {
+  try {
+    const categorias = await buscarCategorias()
+    res.json(categorias)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.get('/salgados', async (req, res) => {
+  try {
+    const produtos = await buscarProdutosComCategorias()
+    res.json(produtos)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.post('/pedidos', async (req, res) => {
+  const { email_id, descricao_pedido, valorTotal, pedidoPago } = req.body
+
+  try {
+    const { data, error } = await supabase
+      .from('pedidos')
+      .insert([
+        {
+          email_id: email_id || null,
+          descricao_pedido: descricao_pedido || null,
+          valorTotal: valorTotal || 0,
+          pedidoPago: pedidoPago ?? false,
+        },
+      ])
+      .select()
+      .single()
+
+    if (error) {
+      throw error
+    }
+
+    res.status(201).json(data)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+
 
 const PORT = process.env.PORT || 8080;
 

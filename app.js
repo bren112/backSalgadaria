@@ -29,7 +29,7 @@ function formatarMoeda(valor) {
 async function buscarUsuarioPorCredenciais(email, senha) {
   const { data, error } = await supabase
     .from('usuarios')
-    .select('id, nome, email')
+    .select('id, nome, email, admin')
     .eq('email', email)
     .eq('senha', senha)
     .maybeSingle()
@@ -44,7 +44,7 @@ async function buscarUsuarioPorCredenciais(email, senha) {
 async function buscarUsuarioPorEmail(email) {
   const { data, error } = await supabase
     .from('usuarios')
-    .select('id, nome, email')
+    .select('id, nome, email, admin')
     .eq('email', email)
     .maybeSingle()
 
@@ -58,7 +58,7 @@ async function buscarUsuarioPorEmail(email) {
 async function buscarUsuarioPorId(usuarioId) {
   const { data, error } = await supabase
     .from('usuarios')
-    .select('id, nome, email')
+    .select('id, nome, email, admin')
     .eq('id', usuarioId)
     .maybeSingle()
 
@@ -160,6 +160,20 @@ async function buscarPedidosPendentesPorEmail(emailUsuario) {
   return data || []
 }
 
+async function buscarTodosPedidosPendentes() {
+  const { data, error } = await supabase
+    .from('pedidos')
+    .select('id, email_id, descricao_pedido, valorTotal, pedidoPago')
+    .eq('pedidoPago', false)
+    .order('id', { ascending: false })
+
+  if (error) {
+    throw error
+  }
+
+  return data || []
+}
+
 async function buscarPedidosConcluidosPorEmail(emailUsuario) {
   const { data, error } = await supabase
     .from('pedidos')
@@ -175,12 +189,41 @@ async function buscarPedidosConcluidosPorEmail(emailUsuario) {
   return data || []
 }
 
+async function buscarTodosPedidosConcluidos() {
+  const { data, error } = await supabase
+    .from('pedidos')
+    .select('id, email_id, descricao_pedido, valorTotal, pedidoPago')
+    .eq('pedidoPago', true)
+    .order('id', { ascending: false })
+
+  if (error) {
+    throw error
+  }
+
+  return data || []
+}
+
 async function buscarPedidoPorId(pedidoId) {
   const { data, error } = await supabase
     .from('pedidos')
     .select('id, email_id, descricao_pedido, valorTotal, pedidoPago')
     .eq('id', pedidoId)
     .maybeSingle()
+
+  if (error) {
+    throw error
+  }
+
+  return data
+}
+
+async function marcarPedidoComoPago(pedidoId) {
+  const { data, error } = await supabase
+    .from('pedidos')
+    .update({ pedidoPago: true })
+    .eq('id', pedidoId)
+    .select('id, email_id, descricao_pedido, valorTotal, pedidoPago')
+    .single()
 
   if (error) {
     throw error
@@ -221,7 +264,9 @@ app.get('/pedidos/pendentes', async (req, res) => {
       return res.status(404).json({ error: 'Usuario nao encontrado.' })
     }
 
-    const pedidos = await buscarPedidosPendentesPorEmail(usuario.email)
+    const pedidos = usuario.admin
+      ? await buscarTodosPedidosPendentes()
+      : await buscarPedidosPendentesPorEmail(usuario.email)
 
     res.json(pedidos)
   } catch (error) {
@@ -243,7 +288,9 @@ app.get('/pedidos/concluidos', async (req, res) => {
       return res.status(404).json({ error: 'Usuario nao encontrado.' })
     }
 
-    const pedidos = await buscarPedidosConcluidosPorEmail(usuario.email)
+    const pedidos = usuario.admin
+      ? await buscarTodosPedidosConcluidos()
+      : await buscarPedidosConcluidosPorEmail(usuario.email)
 
     res.json(pedidos)
   } catch (error) {
@@ -301,7 +348,7 @@ app.post('/usuarios', async (req, res) => {
           senha,
         },
       ])
-      .select('id, nome, email')
+      .select('id, nome, email, admin')
       .single()
 
     if (error) {
@@ -395,6 +442,43 @@ app.delete('/pedidos/:id', async (req, res) => {
     }
 
     res.json({ message: 'Pedido cancelado com sucesso.' })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.patch('/pedidos/:id/pagar', async (req, res) => {
+  const pedidoId = Number(req.params.id) || 0
+  const usuarioId = Number(req.query.usuarioId) || 0
+
+  if (!pedidoId || !usuarioId) {
+    return res.status(400).json({ error: 'Informe o pedido e o usuario.' })
+  }
+
+  try {
+    const usuario = await buscarUsuarioPorId(usuarioId)
+
+    if (!usuario) {
+      return res.status(404).json({ error: 'Usuario nao encontrado.' })
+    }
+
+    if (!usuario.admin) {
+      return res.status(403).json({ error: 'Somente administradores podem concluir pedidos.' })
+    }
+
+    const pedido = await buscarPedidoPorId(pedidoId)
+
+    if (!pedido) {
+      return res.status(404).json({ error: 'Pedido nao encontrado.' })
+    }
+
+    if (pedido.pedidoPago) {
+      return res.status(400).json({ error: 'Esse pedido ja esta concluido.' })
+    }
+
+    const pedidoAtualizado = await marcarPedidoComoPago(pedidoId)
+
+    res.json(pedidoAtualizado)
   } catch (error) {
     res.status(500).json({ error: error.message })
   }

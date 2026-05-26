@@ -145,6 +145,54 @@ async function buscarProdutosComCategorias() {
   }))
 }
 
+async function buscarProdutoPorId(produtoId) {
+  const { data, error } = await supabase
+    .from('produtos')
+    .select('*')
+    .eq('id', produtoId)
+    .maybeSingle()
+
+  if (error) {
+    throw error
+  }
+
+  return data
+}
+
+function normalizarProduto(payload) {
+  return {
+    nome: String(payload.nome || '').trim(),
+    descricao: String(payload.descricao || '').trim(),
+    preco: Number(payload.preco),
+    imagem_url: String(payload.imagem_url || '').trim(),
+    categoria_id: Number(payload.categoria_id) || 0,
+  }
+}
+
+function validarProduto(produto) {
+  if (!produto.nome) {
+    return 'Informe o nome do produto.'
+  }
+
+  if (!produto.descricao) {
+    return 'Informe a descricao do produto.'
+  }
+
+  if (!(produto.preco > 0)) {
+    return 'Informe um preco valido.'
+  }
+
+  if (!produto.imagem_url) {
+    return 'Informe a URL da imagem do produto.'
+  }
+
+  if (!produto.categoria_id) {
+    return 'Informe a categoria do produto.'
+  }
+
+  return ''
+}
+
 async function buscarPedidosPendentesPorEmail(emailUsuario) {
   const { data, error } = await supabase
     .from('pedidos')
@@ -232,6 +280,20 @@ async function marcarPedidoComoPago(pedidoId) {
   return data
 }
 
+async function validarAdministrador(usuarioId) {
+  const usuario = await buscarUsuarioPorId(usuarioId)
+
+  if (!usuario) {
+    return { erro: { status: 404, mensagem: 'Usuario nao encontrado.' } }
+  }
+
+  if (!usuario.admin) {
+    return { erro: { status: 403, mensagem: 'Somente administradores podem gerenciar produtos.' } }
+  }
+
+  return { usuario }
+}
+
 app.get('/categorias', async (req, res) => {
   try {
     const categorias = await buscarCategorias()
@@ -245,6 +307,124 @@ app.get('/salgados', async (req, res) => {
   try {
     const produtos = await buscarProdutosComCategorias()
     res.json(produtos)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.post('/produtos', async (req, res) => {
+  const usuarioId = Number(req.body.usuarioId) || 0
+
+  if (!usuarioId) {
+    return res.status(400).json({ error: 'Informe o usuario logado.' })
+  }
+
+  const { erro } = await validarAdministrador(usuarioId)
+
+  if (erro) {
+    return res.status(erro.status).json({ error: erro.mensagem })
+  }
+
+  const produto = normalizarProduto(req.body)
+  const erroValidacao = validarProduto(produto)
+
+  if (erroValidacao) {
+    return res.status(400).json({ error: erroValidacao })
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('produtos')
+      .insert([produto])
+      .select('*')
+      .single()
+
+    if (error) {
+      throw error
+    }
+
+    res.status(201).json(data)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.patch('/produtos/:id', async (req, res) => {
+  const produtoId = Number(req.params.id) || 0
+  const usuarioId = Number(req.body.usuarioId) || 0
+
+  if (!produtoId || !usuarioId) {
+    return res.status(400).json({ error: 'Informe o produto e o usuario.' })
+  }
+
+  const { erro } = await validarAdministrador(usuarioId)
+
+  if (erro) {
+    return res.status(erro.status).json({ error: erro.mensagem })
+  }
+
+  const produto = normalizarProduto(req.body)
+  const erroValidacao = validarProduto(produto)
+
+  if (erroValidacao) {
+    return res.status(400).json({ error: erroValidacao })
+  }
+
+  try {
+    const produtoExistente = await buscarProdutoPorId(produtoId)
+
+    if (!produtoExistente) {
+      return res.status(404).json({ error: 'Produto nao encontrado.' })
+    }
+
+    const { data, error } = await supabase
+      .from('produtos')
+      .update(produto)
+      .eq('id', produtoId)
+      .select('*')
+      .single()
+
+    if (error) {
+      throw error
+    }
+
+    res.json(data)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+app.delete('/produtos/:id', async (req, res) => {
+  const produtoId = Number(req.params.id) || 0
+  const usuarioId = Number(req.query.usuarioId) || 0
+
+  if (!produtoId || !usuarioId) {
+    return res.status(400).json({ error: 'Informe o produto e o usuario.' })
+  }
+
+  const { erro } = await validarAdministrador(usuarioId)
+
+  if (erro) {
+    return res.status(erro.status).json({ error: erro.mensagem })
+  }
+
+  try {
+    const produtoExistente = await buscarProdutoPorId(produtoId)
+
+    if (!produtoExistente) {
+      return res.status(404).json({ error: 'Produto nao encontrado.' })
+    }
+
+    const { error } = await supabase
+      .from('produtos')
+      .delete()
+      .eq('id', produtoId)
+
+    if (error) {
+      throw error
+    }
+
+    res.json({ message: 'Produto removido com sucesso.' })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
